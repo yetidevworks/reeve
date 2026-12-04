@@ -25,7 +25,7 @@ pub use systemd::{install, label, load, pid, restart, status, uninstall, unload}
 // `init` and `doctor`. macOS has no analogue, so these are gated out there and
 // their call sites are likewise `#[cfg(target_os = "linux")]`.
 #[cfg(target_os = "linux")]
-pub use systemd::{enable_linger, linger_enabled, user_bus_ok};
+pub use systemd::{enable_linger, enable_linger_sudo, linger_enabled, user_bus_ok};
 
 /// Declarative description of a managed process. Rendered into a launchd plist
 /// on macOS or a systemd unit file on Linux.

@@ -36,12 +36,33 @@ fn unit_path(service: &str) -> Result<PathBuf> {
 /// Run a `systemctl --user <args>` command, capturing output (never inherited,
 /// so nothing leaks into the TUI's alternate screen).
 fn systemctl(args: &[&str]) -> Result<std::process::Output> {
-    Command::new("systemctl")
-        .arg("--user")
+    let mut cmd = Command::new("systemctl");
+    if let Some(dir) = missing_runtime_dir(std::env::var_os("XDG_RUNTIME_DIR"), uid_runtime_dir()) {
+        cmd.env("XDG_RUNTIME_DIR", dir);
+    }
+    cmd.arg("--user")
         .args(args)
         .stdin(Stdio::null())
         .output()
         .context("Failed to run systemctl --user")
+}
+
+/// The current user's runtime dir, `/run/user/<uid>`.
+fn uid_runtime_dir() -> PathBuf {
+    // Safe: getuid() has no failure mode and no memory safety concerns.
+    PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+}
+
+/// `systemctl --user` finds the user manager through `XDG_RUNTIME_DIR`, which
+/// only a full login sets. Shells that skip it (`su`, `sudo -u`, `docker exec`,
+/// cron) leave it empty even while the user manager runs, which lingering starts
+/// at boot, so reeve reported "no user session bus" for a bus that was there.
+/// Returns the dir to use when the variable is unset and the user's bus exists.
+fn missing_runtime_dir(current: Option<std::ffi::OsString>, dir: PathBuf) -> Option<PathBuf> {
+    if current.is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    dir.join("bus").exists().then_some(dir)
 }
 
 fn daemon_reload() {
@@ -249,10 +270,22 @@ pub fn enable_linger() -> Result<()> {
         .context("Failed to run loginctl enable-linger")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        bail!(
-            "loginctl enable-linger failed: {}. Run `sudo loginctl enable-linger {user}` manually.",
-            stderr.trim()
-        );
+        bail!("loginctl enable-linger failed: {}", stderr.trim());
+    }
+    Ok(())
+}
+
+/// `enable_linger` through sudo, for when polkit refuses it — which it does
+/// outside a full login session (no active session to authorize). Interactive:
+/// sudo may prompt for a password.
+pub fn enable_linger_sudo() -> Result<()> {
+    let user = current_user();
+    let status = Command::new("sudo")
+        .args(["loginctl", "enable-linger", &user])
+        .status()
+        .context("Failed to run sudo loginctl enable-linger")?;
+    if !status.success() {
+        bail!("`sudo loginctl enable-linger {user}` did not complete");
     }
     Ok(())
 }
@@ -283,5 +316,34 @@ pub fn user_bus_ok() -> bool {
             !combined.contains("Failed to connect")
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_dir_filled_in_only_when_unset_and_the_bus_exists() {
+        let dir = std::env::temp_dir().join(format!("reeve-xdg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // No user bus yet: leave systemctl to report the real problem.
+        assert_eq!(missing_runtime_dir(None, dir.clone()), None);
+
+        fs::write(dir.join("bus"), "").unwrap();
+        assert_eq!(missing_runtime_dir(None, dir.clone()), Some(dir.clone()));
+        assert_eq!(
+            missing_runtime_dir(Some("".into()), dir.clone()),
+            Some(dir.clone())
+        );
+        // A login already set it: never override.
+        assert_eq!(
+            missing_runtime_dir(Some("/run/user/42".into()), dir.clone()),
+            None
+        );
+
+        fs::remove_dir_all(&dir).ok();
     }
 }

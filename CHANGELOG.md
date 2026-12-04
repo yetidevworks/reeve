@@ -2,6 +2,14 @@
 
 All notable changes to reeve are documented here.
 
+## 1.1.5
+
+### Fixed
+- **PHP can call your local HTTPS sites.** `reeve ssl trust` put reeve's certificate authority in the system trust store, which browsers and the system `curl` read, but Homebrew's PHP links Homebrew's OpenSSL and reads its own CA bundle instead. So `file_get_contents('https://other-site.test/')`, Guzzle or cURL calls from one local site to another failed certificate verification. `ssl trust` now also gives each PHP version a CA bundle (PHP's default CAs plus reeve's) through a `zz-reeve-ca.ini` file in its `conf.d`, and restarts any running PHP-FPM. Command-line PHP picks it up too, and `ssl untrust` removes it. Starting an FPM refreshes the bundle when Homebrew updates its CAs. `reeve doctor` shows whether each PHP version trusts local HTTPS. Run `reeve ssl trust` once to set it up.
+- **`reeve init` on Linux can enable lingering for you.** When `loginctl enable-linger` is denied, which it is outside a desktop login, init now offers to run it with sudo instead of just printing the command. It then waits a moment for the systemd user instance to start before checking it, so a successful run no longer warns that `systemctl --user` isn't responding.
+- **Clearer help when there's no systemd user session.** The warning now explains that reeve needs your user's systemd instance, that `su` and `docker exec` shells don't start one, and that on WSL systemd has to be turned on with `[boot] systemd=true` in `/etc/wsl.conf` followed by `wsl --shutdown`.
+- **`systemctl --user` works when `XDG_RUNTIME_DIR` isn't set.** reeve now falls back to `/run/user/<uid>` when the user bus exists there, so it can manage its services from shells that don't set the variable, such as `sudo -u` or `machinectl` sessions.
+
 ## 1.1.4
 
 ### Fixed

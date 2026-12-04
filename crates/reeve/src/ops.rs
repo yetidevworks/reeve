@@ -356,6 +356,26 @@ pub fn restart_fpm(version: &str) -> Result<()> {
     php::ensure_fpm_running(&brew, &record)
 }
 
+/// After the CA's trust changes (`ssl trust` / `untrust`), bring every installed
+/// PHP version's CA settings in line and restart the FPM masters whose conf.d
+/// changed, so PHP's own HTTPS calls trust local sites exactly when browsers do.
+/// Stopped masters are left stopped; they pick the change up when started.
+/// Returns the versions whose settings changed.
+pub fn sync_php_ca_trust() -> Result<Vec<String>> {
+    let brew = Brew::detect()?;
+    let state = load_state()?;
+    let mut changed = Vec::new();
+    for p in &state.php_versions {
+        if php::ca::sync(&brew, &p.version)? {
+            if daemon::status(&php::service_id(&p.version)) == daemon::Status::Running {
+                restart_fpm(&p.version)?;
+            }
+            changed.push(p.version.clone());
+        }
+    }
+    Ok(changed)
+}
+
 /// Stop a version's FPM master (unload its launchd job; leaves it installed and
 /// in state, so `apply`/restart brings it back). Note any vhost on this version
 /// will 502 until it's restarted.

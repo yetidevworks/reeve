@@ -318,6 +318,35 @@ pub fn run(brew: Option<&Brew>, cfg: &Config, state: &State) -> Vec<Check> {
                 Health::Ok,
                 "mkcert root trusted (local HTTPS works)".to_string(),
             ));
+            // Homebrew's PHP reads its own OpenSSL bundle, not the system
+            // store, so it needs reeve's bundle to call local sites over HTTPS.
+            if let Some(b) = brew {
+                let (ok, missing): (Vec<&str>, Vec<&str>) = state
+                    .php_versions
+                    .iter()
+                    .map(|p| p.version.as_str())
+                    .partition(|v| php::ca::php_trusts_ca(b, v));
+                if !missing.is_empty() {
+                    checks.push(Check::new(
+                        "SSL PHP",
+                        Health::Warn,
+                        format!(
+                            "PHP {} can't verify local HTTPS — run `reeve ssl trust`",
+                            missing.join(", ")
+                        ),
+                    ));
+                } else if !ok.is_empty() {
+                    checks.push(Check::new(
+                        "SSL PHP",
+                        Health::Ok,
+                        format!(
+                            "PHP {} {} local HTTPS",
+                            ok.join(", "),
+                            if ok.len() == 1 { "trusts" } else { "trust" }
+                        ),
+                    ));
+                }
+            }
             // On Linux, browsers read an NSS database rather than the system
             // anchors, so curl can verify happily while Chromium still says
             // "Not secure". Report the two stores separately.

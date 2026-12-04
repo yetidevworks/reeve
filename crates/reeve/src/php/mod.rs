@@ -2,6 +2,7 @@
 //! on a dedicated unix socket, so vhosts can target different versions
 //! simultaneously (the core capability mod_php cannot provide).
 
+pub mod ca;
 pub mod extensions;
 
 use crate::brew::Brew;
@@ -650,6 +651,11 @@ pub fn ensure_fpm_running(brew: &Brew, php: &PhpVersion) -> Result<()> {
     // side from starting.
     if let Err(e) = extensions::sync_cli_xdebug_ini(brew, version) {
         tracing::warn!("PHP {version}: couldn't update the CLI Xdebug override: {e:#}");
+    }
+    // Same for the local-CA bundle: HTTPS from PHP to local sites is a nicety,
+    // not a reason to keep FPM down.
+    if let Err(e) = ca::sync(brew, version) {
+        tracing::warn!("PHP {version}: couldn't update the local CA bundle: {e:#}");
     }
     let spec = ServiceSpec {
         service: service_id(version),

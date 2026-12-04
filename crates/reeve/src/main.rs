@@ -256,17 +256,45 @@ fn linux_post_init() -> Result<()> {
     if daemon::linger_enabled() {
         println!("✓ systemd login lingering already enabled");
     } else {
-        match daemon::enable_linger() {
-            Ok(()) => println!(
+        let enabled = match daemon::enable_linger() {
+            Ok(()) => true,
+            // polkit refuses this outside a full login session, which is
+            // exactly when lingering matters most: it's what starts the user
+            // manager reeve needs. Offer the same one-sudo route as the ports.
+            Err(e) => {
+                println!("⚠ {e}");
+                brew::confirm("Enable lingering via sudo?")?
+                    && match daemon::enable_linger_sudo() {
+                        Ok(()) => true,
+                        Err(e) => {
+                            println!("⚠ {e}");
+                            false
+                        }
+                    }
+            }
+        };
+        if enabled {
+            println!(
                 "✓ Enabled systemd login lingering — services persist across logout and start at boot"
-            ),
-            Err(e) => println!("⚠ {e}"),
+            );
+        } else {
+            println!(
+                "• Lingering is off; enable it later with `sudo loginctl enable-linger $USER`"
+            );
         }
+    }
+    // Lingering starts the user manager, but not instantly: give the bus a few
+    // seconds to appear before calling it missing.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !daemon::user_bus_ok() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
     if !daemon::user_bus_ok() {
         println!(
-            "⚠ `systemctl --user` is not responding — reeve needs a user session bus \
-             (unavailable in bare containers)."
+            "⚠ `systemctl --user` is not responding — reeve runs its servers as systemd user \
+             services and needs your user's systemd instance. Enable lingering (above) or open a \
+             full login session (a terminal or SSH login, not `su`/`docker exec`). On WSL, systemd \
+             must be on: `[boot]` `systemd=true` in /etc/wsl.conf, then `wsl --shutdown`."
         );
     }
     offer_privileged_ports_setup()?;
@@ -1377,11 +1405,13 @@ fn cmd_ssl(c: SslCommands) -> Result<()> {
             } else {
                 println!("✓ mkcert local CA was already trusted — local HTTPS works");
             }
+            report_php_ca_sync(true);
             Ok(())
         }
         SslCommands::Untrust => {
             ssl::uninstall_ca(&brew)?;
             println!("✓ mkcert local CA removed from the trust store (CA files kept on disk)");
+            report_php_ca_sync(false);
             Ok(())
         }
         SslCommands::Status => {
@@ -1404,6 +1434,29 @@ fn cmd_ssl(c: SslCommands) -> Result<()> {
             println!("{}", ssl::ca_cert(&brew)?.display());
             Ok(())
         }
+    }
+}
+
+/// Line PHP's own HTTPS trust up with the system store after `ssl trust` /
+/// `untrust`, and say which versions changed. A failure here is reported but
+/// doesn't fail the command: the system-wide trust change already happened.
+fn report_php_ca_sync(trusted: bool) {
+    match ops::sync_php_ca_trust() {
+        Ok(changed) if changed.is_empty() => {}
+        Ok(changed) => {
+            let list = changed.join(", ");
+            let verb = if changed.len() == 1 {
+                "trusts"
+            } else {
+                "trust"
+            };
+            if trusted {
+                println!("✓ PHP {list} now {verb} local HTTPS too (running FPM restarted)");
+            } else {
+                println!("✓ PHP {list} back on its default CA bundle (running FPM restarted)");
+            }
+        }
+        Err(e) => println!("⚠ Couldn't update PHP's CA settings: {e:#}"),
     }
 }
 

@@ -1181,6 +1181,9 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
             app.message = "installing mkcert CA into the trust store…".into();
             let r = Brew::detect()
                 .and_then(|brew| ssl::ensure_ca(&brew))
+                // PHP's own HTTPS calls should trust local sites as well; its
+                // conf.d only changes once, so this is cheap on later presses.
+                .and_then(|newly| ops::sync_php_ca_trust().map(|_| newly))
                 .map(|newly| {
                     if newly {
                         "✓ mkcert CA installed — local HTTPS is now trusted (restart the browser)"
