@@ -2,6 +2,11 @@
 
 All notable changes to reeve are documented here.
 
+## 1.1.6
+
+### Fixed
+- **PostgreSQL sites no longer crash PHP-FPM on macOS.** The first PostgreSQL connection in each FPM worker crashed it with SIGSEGV, so the site returned a 503. libpq's default `gssencmode=prefer` looks for a Kerberos ticket, and Kerberos reads CFPreferences, which isn't safe in a process that has forked without exec, as FPM workers have. PHP-FPM pools on macOS now set `PGGSSENCMODE=disable`. Local sites never use GSSAPI encryption, and connections skip the Kerberos lookup. Run `reeve php restart <version>` for each PHP version your PostgreSQL sites use.
+
 ## 1.1.5
 
 ### Fixed

@@ -557,6 +557,14 @@ fn build_fpm_conf(php: &PhpVersion) -> Result<String> {
         c = c,
     ));
 
+    // On macOS, a forked FPM worker crashes (SIGSEGV) the first time it opens a
+    // PostgreSQL connection: libpq's default `gssencmode=prefer` probes for a
+    // Kerberos ticket, and Kerberos reads CFPreferences, which isn't safe after
+    // fork(). Local sites never use GSSAPI encryption, so turn the probe off.
+    if cfg!(target_os = "macos") {
+        conf.push_str("env[PGGSSENCMODE] = disable\n");
+    }
+
     // NB: Xdebug and `opcache.enable` are NOT written here. `xdebug.mode` and
     // `opcache.enable` are PHP_INI_SYSTEM startup directives, and some Homebrew
     // conf.d files hard-set `xdebug.mode=debug`; a pool `php_admin_value` does
@@ -1058,6 +1066,11 @@ mod tests {
         // error_log must stay overridable via ini_set (WordPress WP_DEBUG_LOG).
         assert!(conf.contains("php_value[error_log] = "));
         assert!(!conf.contains("php_admin_value[error_log]"));
+        // libpq's GSSAPI probe crashes forked workers on macOS.
+        assert_eq!(
+            conf.contains("env[PGGSSENCMODE] = disable"),
+            cfg!(target_os = "macos")
+        );
         // Xdebug and opcache.enable are startup defines, NOT pool values (a pool
         // php_admin_value doesn't reliably override conf.d's xdebug.mode).
         assert!(!conf.contains("xdebug.mode"));
