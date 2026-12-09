@@ -190,6 +190,43 @@ pub fn run(brew: Option<&Brew>, cfg: &Config, state: &State) -> Vec<Check> {
                 php::Keg::Pinned { .. } => {}
             }
         }
+        // An extension its ini asks for but PHP can't load: usually a library
+        // it was built against changed (a new icu4c under intl), or the keg
+        // moved without its extension dir. PHP keeps running, just without it.
+        if let Some(b) = brew {
+            let broken = php::extensions::failed_to_load(b, &p.version);
+            if !broken.is_empty() {
+                let rebuild: Vec<String> = broken
+                    .iter()
+                    .map(|n| format!("`reeve php ext add {} {n}`", p.version))
+                    .collect();
+                checks.push(Check::new(
+                    format!("php {} ext", p.version),
+                    Health::Warn,
+                    format!(
+                        "{} won't load — rebuild with {}",
+                        broken.join(", "),
+                        rebuild.join(", ")
+                    ),
+                ));
+            }
+            // Modules the formula built but never enabled: its post-install
+            // didn't run. OPcache being one of them costs every request.
+            let idle = php::extensions::shipped_unloaded(b, &p.version);
+            if !idle.is_empty() {
+                checks.push(Check::new(
+                    format!("php {} ext", p.version),
+                    Health::Warn,
+                    format!(
+                        "ships {} but doesn't load {} (Homebrew's post-install normally \
+                         enables them) — `reeve php ext add {} <name>` enables one",
+                        idle.join(", "),
+                        if idle.len() == 1 { "it" } else { "them" },
+                        p.version
+                    ),
+                ));
+            }
+        }
         let socket = std::path::Path::new(&p.fpm_socket);
         if daemon::socket_alive(socket) {
             checks.push(Check::new(

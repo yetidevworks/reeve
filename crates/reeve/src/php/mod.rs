@@ -660,6 +660,11 @@ pub fn ensure_fpm_running(brew: &Brew, php: &PhpVersion) -> Result<()> {
     if let Err(e) = extensions::sync_cli_xdebug_ini(brew, version) {
         tracing::warn!("PHP {version}: couldn't update the CLI Xdebug override: {e:#}");
     }
+    // Keeps built extensions across `brew upgrade` for taps whose formula
+    // doesn't link the keg's pecl folder itself. Best-effort as well.
+    if let Err(e) = extensions::ensure_pecl_link(brew, version) {
+        tracing::warn!("PHP {version}: couldn't link the shared pecl folder: {e:#}");
+    }
     // Same for the local-CA bundle: HTTPS from PHP to local sites is a nicety,
     // not a reason to keep FPM down.
     if let Err(e) = ca::sync(brew, version) {

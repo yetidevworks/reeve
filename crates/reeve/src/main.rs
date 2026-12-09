@@ -775,18 +775,13 @@ fn cmd_php_ext(ext: cli::ExtCommands) -> Result<()> {
             Ok(())
         }
         ExtCommands::Add { version, name } => {
-            if php::extensions::list(&brew, &version)?
-                .iter()
-                .any(|m| m.eq_ignore_ascii_case(&name))
-            {
+            if php::extensions::is_loaded(&brew, &version, &name)? {
                 println!("• {name} is already loaded in PHP {version}");
                 return Ok(());
             }
             php::extensions::add(&brew, &version, &name)?;
             ops::restart_fpm(&version)?;
-            let loaded = php::extensions::list(&brew, &version)?
-                .iter()
-                .any(|m| m.eq_ignore_ascii_case(&name));
+            let loaded = php::extensions::is_loaded(&brew, &version, &name)?;
             if loaded {
                 println!("✓ {name} installed and loaded in PHP {version} (FPM restarted)");
             } else {

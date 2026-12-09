@@ -2,6 +2,13 @@
 
 All notable changes to reeve are documented here.
 
+## 1.2.0
+
+### Fixed
+- **`reeve php ext add` handles extensions that ship with PHP.** Extensions such as `intl`, `gmp` and `sodium` live in php-src, not on PECL, so `reeve php ext add 8.4 intl` sent them to pecl, which either couldn't find a keg-only library (`Package 'icu-uc' not found`) or built a PHP 5 era package that can't compile against PHP 8. reeve now enables a module the PHP formula already ships (shivammathur/php builds `intl` and `opcache` that way), and otherwise builds the extension from the php-src release matching the installed PHP, pointing configure at keg-only libraries such as `icu4c` and `libpq`. One that has left php-src (`imap` and `pspell` in 8.4) still goes to PECL. Tested on PHP 7.4, 8.3, 8.4, 8.5 and 8.6.
+- **Built extensions survive `brew upgrade`.** `php-config` installs extensions inside the keg's Cellar folder, which an upgrade replaces. Homebrew core's `php` links that folder to the shared `lib/php/pecl`, but some taps' formulae don't. reeve now adds the link when it's missing, on install and whenever it starts a version's FPM, and enables extensions by an absolute path, so they load even for a PHP with no php.ini.
+- **`reeve doctor` reports extensions PHP can't load.** An extension whose library changed underneath it (a new `icu4c` under `intl`) or whose folder went away is named, with the command that rebuilds it. Modules the formula ships but doesn't load are reported too. On a Mac where shivammathur/php's post-install never ran, that includes OPcache.
+
 ## 1.1.6
 
 ### Fixed

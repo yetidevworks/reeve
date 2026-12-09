@@ -289,7 +289,7 @@ minutes, and survives closing/reopening the view.
 | `php list` / `php use <ver>` | List versions / set the default for new vhosts |
 | `php restart <ver>` | Restart a version's FPM master, re-applying its settings |
 | `php cli [ver]` | Switch the terminal `php` (via the `~/.reeve/bin` shim); omit to show current |
-| `php ext add\|remove\|list <ver> [name]` | Manage extensions per version (pecl) |
+| `php ext add\|remove\|list <ver> [name]` | Manage extensions per version: enables a module the PHP formula ships, builds one bundled with PHP (`intl`, `gmp`, `sodium`, …) from the matching php-src release, else installs from PECL |
 | `php settings <ver>` / `php set <ver> <key> <value>` | Show / tune php.ini, OPcache, FPM pool |
 | `xdebug [on\|off\|toggle\|debug\|profile\|status] [ver\|site] [--all]` | Turn Xdebug on/off for the site in the current folder (else the default PHP), a named version or site, or `--all` versions; no action lists every version's Xdebug state. `on` keeps an already-enabled mode; `debug` attaches only to requests carrying `XDEBUG_SESSION`/`XDEBUG_TRIGGER`; `profile` profiles every request |
 | `php xdebug <ver> on\|off\|toggle\|debug\|profile` | Same, for an explicit version |
